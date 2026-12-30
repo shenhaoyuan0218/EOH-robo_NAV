@@ -1,0 +1,28 @@
+# ROS 2 Humble Parameters for BIT navi_minco_bit + Nav-EoH Co-Evolved Heuristics
+standalone_nav_supervisor_node:
+  ros__parameters:
+    # Sensor & Odometry Contract (Dual Livox Mid-360 + Point-LIO)
+    odom_topic: "/Odometry"
+    global_frame: "map"
+    robot_radius_m: 0.28
+    safe_margin_m: 0.10
+
+    # ROG-Map 3D Sliding Grid & Signed ESDF Contract
+    rog_map_resolution_m: 0.05
+    rog_map_sliding_window_xyz: [10.0, 10.0, 1.5]
+    enable_terrain_slope_projection: true
+
+    # Planning & Control Rates (Intel NUC 13 i5-1340P baseline)
+    minco_replan_rate_hz: 20.0
+    se2_mpc_control_rate_hz: 100.0
+    se2_mpc_horizon_sec: 0.40
+    v_max_mps: 2.70
+    a_max_mps2: 5.20
+    omega_max_radps: 4.50
+
+    # Standalone BehaviorTree-Free Tactical FSM Settings
+    enable_external_bt_override: true
+    bt_override_topic: "/behavior_tree/target_pose"
+    low_hp_retreat_ratio: 0.30
+    patrol_waypoints_xy: [3.5, 4.0, 9.2, 6.2, 12.5, 4.0, 9.2, 1.8]
+    supply_zone_xy: [1.2, 1.2]

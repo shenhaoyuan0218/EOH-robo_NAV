@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>sentry_eoh_heuristics</name>
+  <version>1.0.0</version>
+  <description>
+    Nav-EoH co-evolved C++17 header-only navigation heuristics and standalone
+    BehaviorTree-free tactical FSM adapter for BIT Dream Team's navi_minco_bit
+    (ROS 2 Humble) RoboMaster Sentry navigation stack.
+  </description>
+  <maintainer email="fliu36-c@my.cityu.edu.hk">EOH-robo-NAV Research Team</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>std_msgs</depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

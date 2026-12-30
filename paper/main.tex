@@ -1,0 +1,482 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.72in,top=0.78in,bottom=0.82in]{geometry}
+\setlength{\columnsep}{0.24in}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,bm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!65!black,citecolor=teal!70!black,urlcolor=blue!70!black]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{definition}{Definition}
+
+\definecolor{codebg}{RGB}{248,249,251}
+\definecolor{codeframe}{RGB}{210,215,222}
+\definecolor{kwcolor}{RGB}{155,28,49}
+\definecolor{cmtcolor}{RGB}{90,105,120}
+
+\lstdefinestyle{cppstyle}{
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{kwcolor}\bfseries,
+  commentstyle=\color{cmtcolor}\itshape,
+  frame=single,
+  rulecolor=\color{codeframe},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  aboveskip=4pt,
+  belowskip=4pt
+}
+
+\title{\LARGE \textbf{Nav-EoH: Physics-Informed Cooperative Evolution of Heuristics for Adversarial Omni-Directional Sentry Robot Navigation}}
+
+\author{
+  \textbf{Haoyuan SHEN}\\[3pt]
+  School of Computer Science (B.Sc.\ Candidate in Computer Science and Technology)\\
+  University of Nottingham Ningbo China, Ningbo, China
+}
+
+\date{arXiv Preprint $\cdot$ December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Autonomous sentry robots competing in adversarial arenas such as RoboMaster (RMUC 7v7 and RMUL 3v3) must execute high-speed omni-directional maneuvers through tight bottlenecks, sloped terrain, and actively intercepting opponent robots under strict onboard compute budgets. State-of-the-art open-source LiDAR-inertial navigation stacks---exemplified by Beijing Institute of Technology's \texttt{navi\_minco\_bit} (ROG-Map Signed ESDF, piecewise polynomial MINCO optimization, and $\mathrm{SE}(2)$ MPC) and Zhejiang University's \texttt{HWSentryNav26} (factor-graph odometry and decaying-velocity dynamic obstacle fields)---still rely heavily on hand-crafted scoring functions, empirical time-allocation rules, and stateless negative-gradient recovery heuristics. Direct application of Large Language Model (LLM) driven Automatic Heuristic Design, such as Evolution of Heuristics (EoH), to safety-critical robot navigation suffers from three fundamental gaps: \emph{corner-cutting reward hacking} under scalar travel-time objectives, \emph{cross-layer impedance mismatch} between planning and control modules, and \emph{interpreter latency} incompatible with $100\,\mathrm{Hz}$ C++ control loops.
+
+We propose \textbf{Nav-EoH}, a physics-informed cooperative heuristic co-evolution framework tailored for real-time autonomous robot navigation. First, we introduce a safety-gated, Conditional Value-at-Risk ($\mathrm{CVaR}_{0.25}$) problem formulation (\texttt{BaseNavProblem}) featuring static Abstract Syntax Tree (AST) determinism auditing and microsecond latency gating. Second, we extend EoH with three robotics-specific evolutionary operators---\emph{kinematic-tactical crossover} (\texttt{e3}), \emph{closed-loop diagnostic barrier/vortex mutation} (\texttt{m4}), and \emph{branch-safe vectorization} (\texttt{m5})---coupled with Adaptive Operator Selection (AOS). Third, we formulate a three-layer cooperative co-evolution loop (\texttt{CoEvolutionEoH}) spanning multi-function tactical $A^*$ search ($H_1^*$), single-function MINCO spatio-temporal allocation ($H_2^*$), and a stateful $\mathrm{SE}(2)$ MPC stiffness and chiral tangential vortex recovery class ($H_3^*$), paired with an AST transpiler generating zero-allocation ROS~2 Humble C++17 headers and a BehaviorTree-free standalone tactical FSM. Across $48$ closed-loop episodes on \texttt{RM-SentryNavBench} ($12$ in-distribution and $4$ zero-shot out-of-distribution trap scenarios), \textbf{Nav-EoH} achieves a \textbf{100.0\%} success rate (\textbf{0.0\%} collisions), outperforming the manual \texttt{navi\_minco\_bit} baseline by \textbf{+25.0} percentage points in success rate while reducing mean traversal time by \textbf{24.7\%} ($8.59\,\mathrm{s} \rightarrow 6.47\,\mathrm{s}$), cutting $\mathrm{CVaR}_{0.25}$ tail risk from $508.12$ to $4.94$, and executing in \textbf{4.2--7.5\,ns} per call in C++17 ($38.8\times$--$52.6\times$ faster than Python).
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Autonomous navigation in adversarial, multi-agent physical environments represents a demanding frontier for mobile robotics. In the RoboMaster University Championship (RMUC) and League (RMUL), an autonomous \emph{Sentry Robot} must navigate unstructured combat engagements without human teleoperation: darting across $0.86\text{--}0.95\,\mathrm{m}$ bridge portals (leaving less than $0.16\,\mathrm{m}$ bilateral clearance for a $0.56\,\mathrm{m}$-wide chassis), negotiating slippery elevated ramps, evading high-speed opponent robots ($>2.2\,\mathrm{m/s}$), and escaping symmetric dead-end cover pockets---all on a resource-constrained onboard computer (e.g., Intel NUC Core i5) running ROS~2.
+
+\begin{table*}[t]
+\centering
+\caption{Architectural comparison of representative open-source RoboMaster Sentry navigation stacks and our \textbf{Nav-EoH} framework.}
+\label{tab:stack_survey}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllll@{}}
+\toprule
+\textbf{System Dimension} & \textbf{SMBU PolarBear} (\texttt{pb2025})~\cite{smbu2025pbsentry} & \textbf{ZJU Hello World} (\texttt{HWSentryNav26})~\cite{zju2026hwsentry} & \textbf{BIT Dream Team} (\texttt{navi\_minco\_bit})~\cite{bit2026naviminco} & \textbf{Nav-EoH $\times$ BIT Stack (Ours)} \\
+\midrule
+Target Chassis & Omni-directional (Mecanum) & Balanced Wheel-Legged (Non-min.\ phase) & \textbf{Omni-directional ($\mathrm{SE}(2)$ holonomic)} & \textbf{Omni-directional ($\mathrm{SE}(2)$ holonomic)} \\
+LiDAR \& Odometry & Single Mid-360 + Point/Fast-LIO & Custom GLIM sliding factor-graph~\cite{koide2024glim} & Dual Mid-360 sync + Point-LIO~\cite{he2023pointlio} & Dual Mid-360 + Point-LIO contract \\
+Map Representation & 3D-to-2D projected Costmap2D & Global clean cloud + dynamic prediction grids & \textbf{ROG-Map 3D + Slope + Signed ESDF}~\cite{ren2024rogmap} & \textbf{ROG-Map ESDF + Decaying Dyn.\ Cone} \\
+Trajectory Planner & Nav2 Smac / NavFn + DWB/TEB & Spatial $A^*\!\to$ Kinodynamic $A^*\!\to$ MINCO & $A^*$ Frontend + $20\,\mathrm{Hz}$ Quintic MINCO~\cite{wang2022minco} & \textbf{Co-evolved $H_1^*$ Tactical $A^*$ + $H_2^*$ MINCO} \\
+Motion Controller & Nav2 sampling local planner & Height-scheduled LPV + custom FDDP~\cite{mastalli2020crocoddyl} & $100\,\mathrm{Hz}$ $\mathrm{SE}(2)$ Condensed QP MPC~\cite{ferreau2014qpoases} & \textbf{Co-evolved $H_3^*$ Anisotropic MPC + Vortex} \\
+Decision \& Recovery & Tightly coupled to Nav2 BT & Custom flat Finite State Machine (FSM) & Planning FSM + $-\nabla d_{\mathrm{esdf}}$ + optional BT & \textbf{BT-Free Standalone FSM + Chiral Vortex} \\
+Heuristic Synthesis & Manual inflation \& DWB weights & Manual stage costs \& arc-speed rules & Manual ESDF/trapezoidal/QP weights & \textbf{Safety-Gated $\mathrm{CVaR}$ Cooperative EoH} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+Recent open-source contributions from top RoboMaster teams have substantially modernized the navigation software stack beyond legacy 2D ROS~2 Navigation2 (\texttt{Nav2}) pipelines~\cite{macenski2020marathon2,smbu2025pbsentry}. Most notably, the RM2026 releases by Zhejiang University's Hello World Team (\texttt{HWSentryNav26})~\cite{zju2026hwsentry} and Beijing Institute of Technology's Dream Team (\texttt{navi\_minco\_bit})~\cite{bit2026naviminco} adopt continuous polynomial trajectory optimization via MINCO~\cite{wang2022minco} and receding-horizon Model Predictive Control (MPC). However, a rigorous architectural inspection (summarized in Table~\ref{tab:stack_survey}) reveals two critical insights:
+\begin{enumerate}
+  \item \textbf{Chassis Coupling vs.\ Modularity Without Behavior Trees:} While \texttt{HWSentryNav26} pioneers decaying-velocity dynamic obstacle cost maps and factor-graph odometry~\cite{koide2024glim}, its Linear Parameter-Varying (LPV) latent-state model, Fast Differential Dynamic Programming (FDDP) solver~\cite{mastalli2020crocoddyl}, and step-jumping contracts are intrinsically coupled to non-minimum-phase \emph{balanced wheel-legged} dynamics. Conversely, \texttt{navi\_minco\_bit} targets general $\mathrm{SE}(2)$ omni-directional sentries using robocentric 3D occupancy and Signed Euclidean Signed Distance Fields (\texttt{ROG-Map})~\cite{ren2024rogmap} paired with $100\,\mathrm{Hz}$ $\mathrm{SE}(2)$ quadratic programming MPC (\texttt{qpOASES})~\cite{ferreau2014qpoases}. Crucially, its low-level planning FSM is cleanly decoupled from high-level match Behavior Trees (\texttt{BehaviorTree.CPP}), making it an ideal foundation when team-specific tactical behavior trees are unavailable or under concurrent development.
+  \item \textbf{Persistent Fragility of Hand-Crafted Heuristics:} Even within modern MINCO+MPC pipelines, real-world failure modes are dominated by human-designed heuristics: (i) frontend node-scoring weights fail to balance narrow-portal centerline locking against dynamic opponent collision cones; (ii) trapezoidal MINCO segment time allocation ignores coupled curvature-clearance bounds, causing polynomial overshoot into walls during high-speed S-bends; and (iii) isotropic MPC tracking weights paired with memoryless $-\nabla d_{\mathrm{esdf}}$ recovery suffer severe limit-cycle oscillations or saddle-point deadlocks inside symmetric U-shaped cover traps.
+\end{enumerate}
+
+Meanwhile, the emergence of LLM-driven evolutionary program search---pioneered by FunSearch~\cite{romera2024funsearch} and \textbf{Evolution of Heuristics (EoH)}~\cite{liu2024eoh,liu2026survey}---has demonstrated remarkable capability in discovering novel constructive and local-search heuristics for static combinatorial optimization (e.g., TSP, bin packing, flow-shop scheduling). Yet, bridging EoH from offline combinatorial benchmarks to onboard real-time robot navigation exposes three unaddressed research challenges:
+\begin{itemize}
+  \item \textbf{Safety-Agility Reward Hacking:} Optimizing average traversal time alone incentivizes the LLM to evolve hyper-aggressive corner-cutting heuristics that shave milliseconds off open sprints while colliding catastrophically in tight chicanes.
+  \item \textbf{Cross-Layer Impedance Mismatch:} Evolving a frontend path heuristic in isolation against fixed trajectory and MPC parameters produces geometric paths whose curvature or clearance assumptions conflict with downstream tracking stiffness.
+  \item \textbf{Sim-to-Real Execution Bottleneck:} EoH natively evolves interpreted Python callables, whereas a $100\,\mathrm{Hz}$ ROS~2 $\mathrm{SE}(2)$ MPC loop and $A^*$ node expansion require deterministic, zero-allocation C++17 execution at nanosecond scale.
+\end{itemize}
+
+To overcome these challenges, we present \textbf{Nav-EoH} (\texttt{EOH-robo-NAV}), a comprehensive algorithmic and systems extension of the EoH repository for adversarial sentry navigation. Our main contributions are fourfold:
+\begin{enumerate}
+  \item \textbf{Safety-Gated, $\mathrm{CVaR}_{\alpha}$ Risk-Sensitive EoH Formulation:} We design \texttt{BaseNavProblem}, integrating static AST determinism auditing, microsecond execution budget enforcement, quadratic Control-Barrier-inspired clearance penalties, and Conditional Value-at-Risk ($\mathrm{CVaR}_{0.25}$) tail-risk aggregation~\cite{rockafellar2000cvar} to guarantee zero-collision evolution.
+  \item \textbf{Diagnostic-Driven Physics-Informed Operators \& AOS:} Beyond standard EoH operators (\texttt{i1, e1, e2, m1, m2, m3}), we introduce \emph{kinematic-tactical crossover} (\texttt{e3}), \emph{closed-loop failure-diagnostic barrier/vortex mutation} (\texttt{m4}), and \emph{real-time C++17 vectorization} (\texttt{m5}), governed by exponential-moving-average Adaptive Operator Selection.
+  \item \textbf{Three-Layer Cooperative Co-Evolution:} Exploiting all three structural template levels of EoH v1.0, \texttt{CoEvolutionEoH} jointly evolves a multi-function tactical $A^*$ scorer ($H_1^*$), a single-function centripetal MINCO time/corridor allocator ($H_2^*$), and a stateful $\mathrm{SE}(2)$ MPC modulation and chiral tangential vortex recovery class ($H_3^*$), provably breaking symmetric ESDF saddle-point deadlocks (Proposition~\ref{prop:vortex}).
+  \item \textbf{Function-Scoped C++17 Transpilation \& BT-Free ROS~2 Adapter:} We build an AST-based Python-to-C++17 header-only transpiler with automatic function-scope variable hoisting and deliver a drop-in ROS~2 Humble package (\texttt{sentry\_eoh\_heuristics}) featuring a standalone tactical FSM that runs \texttt{navi\_minco\_bit} autonomously without requiring external Behavior Trees.
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{LLM-Driven Automatic Heuristic Design}
+Automatic Heuristic Design (AHD) using LLMs frames algorithm synthesis as evolutionary search in programmatic space~\cite{liu2026survey}. FunSearch~\cite{romera2024funsearch} pairs a pre-trained LLM with an island-based evolutionary evaluator to evolve Python priority functions. \textbf{EoH}~\cite{liu2024eoh} significantly improves sample efficiency by co-evolving natural-language \emph{algorithmic thoughts} alongside executable \emph{code snippets} via semantic prompt operators. Subsequent works explore reflective verbal gradients (\texttt{ReEvo}~\cite{ye2024reevo}) and reinforcement learning reward synthesis (\texttt{Eureka}~\cite{ma2024eureka}). However, existing AHD frameworks predominantly target single-module, single-objective problems free of hard physical collision constraints or sub-microsecond C++ deployment requirements. \textbf{Nav-EoH} extends EoH into multi-layered, safety-critical embodied control.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw=black!75, rounded corners=3pt, thick, align=center, minimum height=0.82cm, inner sep=4pt},
+  eohbox/.style={box, fill=red!8},
+  gatebox/.style={box, fill=orange!12},
+  rosbox/.style={box, fill=cyan!10},
+  evolayer/.style={box, draw=teal!80!black, fill=teal!8},
+  arr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, thick, draw=black!75},
+  darr/.style={-{Stealth[length=2.2mm,width=1.6mm]}, thick, dashed, draw=red!70!black}
+]
+  % Left block: Nav-EoH Offline Cooperative Co-Evolution Engine
+  \node[eohbox, minimum width=3.6cm] (pop) at (0, 2.3) {\textbf{Thought--Code Population}\\Multi-Layer Elites $(H_1, H_2, H_3)$};
+  \node[eohbox, minimum width=3.6cm] (ops) at (0, 1.05) {\textbf{Physics-Informed Operators}\\Classic: \texttt{i1,e1,e2,m1,m2,m3}\\New: \texttt{e3} (Kin-Tac), \texttt{m4} (CBF), \texttt{m5} (RT)};
+  \node[gatebox, minimum width=3.6cm] (gate) at (0, -0.3) {\textbf{Safety \& Latency Gate}\\Static AST Audit + $p_{99} < \tau_{\max}$\\$\mathrm{CVaR}_{0.25}$ Tail-Risk Scorer};
+  \node[gatebox, minimum width=3.6cm] (sim) at (0, -1.6) {\textbf{RM-SentryNavBench}\\16 Adversarial 2.5D Arenas\\Closed-Loop Dynamics ($50\text{--}100\,\mathrm{Hz}$)};
+
+  \draw[arr] (pop) -- (ops);
+  \draw[arr] (ops) -- (gate);
+  \draw[arr] (gate) -- (sim);
+  \draw[darr] (sim.west) -- ++(-0.55,0) |- node[pos=0.26, left, align=right, text=red!70!black]{\scriptsize Diagnostic Telemetry\\\scriptsize (Collision / Saddle Stall)} (ops.west);
+  \draw[arr] (sim.east) -- ++(0.42,0) |- node[pos=0.25, right, align=left]{\scriptsize AOS Credit\\\scriptsize \& Fitness} (pop.east);
+
+  % Center bridge: Co-Evolution & C++17 AST Transpiler
+  \node[box, fill=purple!10, minimum width=2.9cm] (trans) at (4.7, 0.45) {\textbf{AST C++17 Transpiler}\\Function-Scope Hoisting\\\texttt{noexcept inline} Header\\(\texttt{4.2--7.5\,ns / call})};
+  \draw[arr] (pop.east) -| (trans.north);
+
+  % Right block: Onboard ROS 2 Humble Stack (BIT navi_minco_bit + ZJU PredField + Standalone FSM)
+  \node[rosbox, minimum width=2.9cm] (lidar) at (8.7, 2.3) {\textbf{Dual Livox Mid-360}\\+ \textbf{Point-LIO} Odometry};
+  \node[rosbox, minimum width=3.5cm] (rog) at (12.4, 2.3) {\textbf{2.5D ROG-Map} ($0.05\,\mathrm{m}$)\\Signed ESDF $d_{\mathrm{esdf}}, \nabla d_{\mathrm{esdf}}$\\+ Decaying Dyn.\ Prediction};
+
+  \node[evolayer, minimum width=2.8cm] (h1) at (8.6, 0.75) {\textbf{Evolved $H_1^*$ (Level-2)}\\Tactical Kinodynamic $A^*$\\CBF Centering + Wake Cone};
+  \node[evolayer, minimum width=3.5cm] (h2) at (12.4, 0.75) {\textbf{Evolved $H_2^*$ (Level-1)}\\$20\,\mathrm{Hz}$ Quintic \textbf{MINCO}\\Centripetal Time \& Corridor};
+
+  \node[rosbox, minimum width=2.8cm] (fsm) at (8.5, -1.05) {\textbf{BT-Free Tactical FSM}\\Patrol / Supply Retreat\\Optional \texttt{/bt/target\_pose}};
+  \node[evolayer, minimum width=3.75cm] (h3) at (12.55, -1.05) {\textbf{Evolved $H_3^*$ (Level-3 Class)}\\$100\,\mathrm{Hz}$ \textbf{SE(2) MPC} Modulator\\+ Chiral Tangential Vortex};
+
+  \node[rosbox, minimum width=7.3cm] (chassis) at (10.55, -2.3) {\textbf{Omni-Directional Sentry Chassis} ($\mathbf{u} = [v_x, v_y, \omega]^\top$, Slope Slip \& Actuator Lag Compensation)};
+
+  \draw[arr] (lidar) -- (rog);
+  \draw[arr] (rog) -- (h1);
+  \draw[arr] (rog) -- (h2);
+  \draw[arr] (h1) -- (h2);
+  \draw[arr] (fsm) -- (h1);
+  \draw[arr] (fsm) -- (h3);
+  \draw[arr] (h2) -- (h3);
+  \draw[arr] (rog.east) -- ++(0.35,0) |- (h3.east);
+  \draw[arr] (h3) -- (chassis.north -| h3);
+  \draw[arr] (trans.east) -- (h1.west);
+  \draw[arr] (trans.east) -- (h2.west -| h1.west);
+  \draw[arr] (trans.south) |- (h3.west -| fsm.west);
+
+  \node[draw=red!50!black, dashed, rounded corners=5pt, inner sep=6pt, fit=(pop) (sim), label={[font=\sffamily\bfseries\footnotesize, text=red!60!black]above:Offline Nav-EoH Co-Evolution Loop}] {};
+  \node[draw=teal!70!black, dashed, rounded corners=5pt, inner sep=6pt, fit=(lidar) (rog) (chassis), label={[font=\sffamily\bfseries\footnotesize, text=teal!70!black]above:Onboard ROS 2 Humble Stack (Adapted \texttt{navi\_minco\_bit} Without BehaviorTree Dependency)}] {};
+\end{tikzpicture}%
+}
+\caption{System overview of \textbf{Nav-EoH}. Left: Physics-informed cooperative co-evolution with AST/latency gating, $\mathrm{CVaR}_{0.25}$ risk scoring, and closed-loop failure diagnostics. Center: Deterministic Python-to-C++17 header-only transpilation. Right: Real-time ROS~2 Humble deployment integrating co-evolved heuristics $(H_1^*, H_2^*, H_3^*)$ and a standalone BehaviorTree-free tactical FSM into the \texttt{ROG-Map} $\to$ \texttt{MINCO} $\to$ $\mathrm{SE}(2)$ \texttt{MPC} pipeline.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{LiDAR Navigation, MINCO, and Obstacle Avoidance}
+Modern high-speed mobile robot navigation couples tightly integrated LiDAR-inertial odometry (\texttt{FAST-LIO2}~\cite{xu2022fastlio2}, \texttt{Point-LIO}~\cite{he2023pointlio}, \texttt{GLIM}~\cite{koide2024glim}) with local robocentric Euclidean Signed Distance Fields such as \texttt{ROG-Map}~\cite{ren2024rogmap}. On the planning side, \texttt{Fast-Planner}~\cite{zhou2019fastplanner} and \textbf{MINCO}~\cite{wang2022minco} parameterize piecewise polynomials via spatial waypoints $\mathbf{q}$ and segment durations $\mathbf{T}$, enabling unconstrained spatial-temporal deformation. For dynamic obstacles and local minima, Velocity Obstacles~\cite{fiorini1998velocityobstacles}, Artificial Potential Fields (APF)~\cite{khatib1986apf}, and Control Barrier Functions (CBF)~\cite{ames2019cbf} provide analytical building blocks, yet tuning their nonlinear interactions across varied arena topologies remains notoriously difficult. By synthesizing across BIT's \texttt{navi\_minco\_bit}~\cite{bit2026naviminco} and ZJU's \texttt{HWSentryNav26}~\cite{zju2026hwsentry}, \textbf{Nav-EoH} automates the discovery of synergistic cross-layer control laws.
+
+\section{System Architecture \& Formulation}
+\label{sec:formulation}
+
+Figure~\ref{fig:architecture} illustrates the complete \textbf{Nav-EoH} architecture. We model the omni-directional sentry chassis in global $\mathrm{SE}(2)$ coordinates $\mathbf{x}(t) = [x(t), y(t), \psi(t)]^\top \in \mathbb{R}^2 \times \mathbb{S}^1$ with velocity command $\mathbf{u}(t) = [v_x^c(t), v_y^c(t), \omega^c(t)]^\top$. Accounting for wheel-ground actuator lag $\tau_{\mathrm{act}}(\sigma)$ and slope-induced lateral slip disturbance $\bm{\xi}(\sigma)$ on terrain slope $\sigma(\mathbf{p}) \in [0, 1]$, the translational dynamics evolve as:
+\begin{equation}
+  \dot{\mathbf{p}}(t) = \mathbf{v}(t), \quad
+  \dot{\mathbf{v}}(t) = \mathrm{sat}_{a_{\max}}\!\left(\frac{\mathbf{v}^c(t) - \mathbf{v}(t)}{\tau_0 + \tau_s \sigma(\mathbf{p})} + \bm{\xi}\big(\sigma(\mathbf{p})\big)\right),
+  \label{eq:dynamics}
+\end{equation}
+subject to $\|\mathbf{v}(t)\|_2 \le v_{\max}(1 - \kappa_s \sigma(\mathbf{p}))$ and robot bounding radius $r_{\mathrm{robot}} = 0.28\,\mathrm{m}$.
+
+\subsection{2.5D ROG-Map ESDF and Decaying Dynamic Field}
+At each planning cycle ($20\,\mathrm{Hz}$), the robocentric map provides bilinearly interpolated Signed ESDF distance $d_{\mathrm{esdf}}(\mathbf{p}) \in \mathbb{R}$, unit spatial gradient $\mathbf{g}(\mathbf{p}) = \nabla d_{\mathrm{esdf}}(\mathbf{p}) / \|\nabla d_{\mathrm{esdf}}(\mathbf{p})\|_2$, projected slope severity $\sigma(\mathbf{p})$, and enemy turret line-of-sight exposure $\tau_{\mathrm{los}}(\mathbf{p}) \in [0,1]$. Borrowing the decaying-velocity Kalman extrapolation principle from \texttt{HWSentryNav26}~\cite{zju2026hwsentry}, each tracked opponent robot $j \in \{1,\dots,N_d\}$ at state $(\mathbf{p}_j(t), \mathbf{v}_j(t))$ is extrapolated over horizon $\Delta h$ with damping rate $\gamma > 0$:
+\begin{equation}
+  \hat{\mathbf{p}}_j(t + \Delta h) = \mathbf{p}_j(t) + \mathbf{v}_j(t)\frac{1 - e^{-\gamma \Delta h}}{\gamma},
+  \label{eq:decay_pred}
+\end{equation}
+yielding predicted surface clearance $d_{\mathrm{dyn}}(\mathbf{p}, t)$ and relative closing speed $v_{\mathrm{close}}(\mathbf{p}, t) = \max\!\big(0, \mathbf{v}_j \cdot (\mathbf{p} - \hat{\mathbf{p}}_j)/\|\mathbf{p} - \hat{\mathbf{p}}_j\|_2\big)$.
+
+\subsection{Three-Layer Heuristic Search Space}
+Rather than treating the navigation stack as a monolithic black box, we expose three coupled programmatic interfaces corresponding to EoH's three template expressiveness levels:
+\begin{enumerate}
+  \item \textbf{Frontend Tactical Kinodynamic $A^*$ ($H_1 \in \mathcal{H}_1$, Level-2 Multi-Function):} Decomposed into helper \texttt{compute\_barrier\_and\_tactical\_risk} and entry function \texttt{score\_tactical\_node}, mapping $(\Delta s, d_{\mathrm{goal}}, d_{\mathrm{esdf}}, \sigma, \tau_{\mathrm{los}}, d_{\mathrm{dyn}}, v_{\mathrm{close}}, \cos\theta_{\mathrm{vel}}) \mapsto f_{\Delta} \in \mathbb{R}_+$ to extract a collision-free corridor $\mathbf{Q} = (\mathbf{q}_0, \dots, \mathbf{q}_M)$.
+  \item \textbf{Quintic MINCO Spatio-Temporal Allocator ($H_2 \in \mathcal{H}_2$, Level-1 Single-Function):} For each corridor segment $i \in \{1,\dots,M\}$ of chord length $L_i$ and turning angle $\Delta\phi_i$, $H_2$ maps $(L_i, \Delta\phi_i, d_{\min,i}, \sigma_i, \eta_{\mathrm{dyn},i}, v_{\mathrm{in}}, v_{\max}) \mapsto (T_i, \kappa_{\mathrm{push},i})$, parameterizing both the $C^2$-continuous minimum-jerk quintic spline $\mathbf{p}^*(t; \mathbf{Q}', \mathbf{T})$ and intermediate waypoint ESDF corridor pushing $\mathbf{q}_i' = \mathbf{q}_i + \kappa_{\mathrm{push},i}\psi(d_{\mathrm{esdf}})\mathbf{g}(\mathbf{q}_i)$.
+  \item \textbf{Anisotropic $\mathrm{SE}(2)$ MPC \& Recovery ($H_3 \in \mathcal{H}_3$, Level-3 Stateful Class):} Instantiated once per episode with internal memory $\mathbf{z}_k$, $H_3$ executes at $100\,\mathrm{Hz}$, mapping tangent/normal tracking errors $(e_{\parallel}, e_{\perp})$, speed $\|\mathbf{v}\|_2$, local ESDF $(d_{\mathrm{esdf}}, \mathbf{g})$, dynamic proximity $(d_{\mathrm{dyn}}, \mathbf{u}_{\mathrm{dyn}})$, goal unit vector $\mathbf{u}_{\mathrm{goal}}$, and slope $\sigma$ to anisotropic MPC tracking weights $(q_{\parallel}, q_{\perp}, r_u)$ and recovery velocity $\mathbf{v}_{\mathrm{rec}} \in \mathbb{R}^2$:
+  \begin{align}
+    \mathbf{v}^c_k &= \arg\min_{\mathbf{v}} \sum_{l=0}^{N_p - 1} \gamma_{\mathrm{mpc}}^l \Big( \|\mathbf{e}_{k+l}\|_{\mathbf{Q}(q_\parallel, q_\perp)}^2 \nonumber\\
+                   &\qquad\qquad\qquad + r_u \|\mathbf{v} - \mathbf{v}^{\mathrm{ref}}_{k+l}\|_2^2 \Big) + \mathbf{v}_{\mathrm{rec}}.
+    \label{eq:mpc_law}
+  \end{align}
+\end{enumerate}
+
+\section{Nav-EoH Methodology}
+\label{sec:method}
+
+\subsection{Safety-Gated \& $\mathrm{CVaR}_{\alpha}$ Risk-Sensitive Fitness}
+In vanilla EoH, candidate code $c$ is scored by a mean objective $\bar{J}(c)$. In robot navigation, a heuristic that finishes $15$ scenarios $15\%$ faster by skimming $1\,\mathrm{cm}$ from walls while crashing in $1$ scenario achieves a deceptively strong average travel time if collision penalties are weak, or stalls gradient-free selection if hard-rejected without diagnostic nuance.
+
+We introduce \texttt{BaseNavProblem} with a two-stage gate and risk-sensitive objective. First, a \textbf{Static AST Determinism Gate} parses $c$ prior to execution, rejecting any program containing forbidden system modules, dynamic introspection, non-deterministic globals, or unbounded \texttt{while}-loops. Second, across $N_s$ closed-loop arena episodes producing outcomes $\{\mathcal{O}_s\}_{s=1}^{N_s}$, the per-episode cost $C_s$ combines normalized travel time, dimensionless jerk control effort $E_{\mathrm{jerk},s}$, quadratic clearance barrier deficit below $d_{\mathrm{req}} = r_{\mathrm{robot}} + \delta_{\mathrm{safe}}$, and lexicographic collision/deadlock penalties ($P_{\mathrm{coll}} = 500 \gg P_{\mathrm{dead}} = 180 \gg 1$):
+\begin{align}
+  C_s &= w_t \frac{T_s}{T_{\mathrm{ref},s}} + w_j E_{\mathrm{jerk},s} + w_c \!\left(\frac{\max(0, d_{\mathrm{req}} - d_{\min,s})}{\delta_{\mathrm{safe}}}\right)^{\!2} \nonumber\\
+      &\quad + P_{\mathrm{coll}}\mathbb{I}_{\mathrm{coll},s} + P_{\mathrm{dead}}\mathbb{I}_{\mathrm{dead},s}.
+  \label{eq:ep_cost}
+\end{align}
+To penalize catastrophic tail failures across adversarial dynamic spawns, we aggregate $\{C_s\}_{s=1}^{N_s}$ using \textbf{Conditional Value-at-Risk}~\cite{rockafellar2000cvar} at quantile $\alpha = 0.25$ alongside a $p_{99}$ real-time latency barrier ($\tau_{\max} = 1500\,\mu\mathrm{s}$ in Python):
+\begin{align}
+  J_{\mathrm{Nav}}(c) &= (1 - \lambda_{\mathrm{cvar}})\frac{1}{N_s}\sum_{s=1}^{N_s} C_s \nonumber\\
+                      &\quad + \lambda_{\mathrm{cvar}}\,\mathrm{CVaR}_{\alpha}\!\big(\{C_s\}\big) + \Phi_{\mathrm{lat}}(p_{99}),
+  \label{eq:cvar_fitness}
+\end{align}
+where $\mathrm{CVaR}_{\alpha}(\{C_s\}) = \frac{1}{\lceil \alpha N_s \rceil}\sum_{i=1}^{\lceil \alpha N_s \rceil} C_{(N_s - i + 1)}$ averages the worst $\alpha$-fraction of episodes. Any single collision inflates $\mathrm{CVaR}_{0.25}$ by at least $P_{\mathrm{coll}}/\lceil \alpha N_s \rceil$, strictly dominating any agility gain.
+
+\subsection{Diagnostic Physics-Informed Operators \& AOS}
+Whenever an evaluated heuristic exhibits collisions, stalls, or latency violations, \texttt{BaseNavProblem} constructs a structured \texttt{NavDiagnostic} telemetry summary (recording failure coordinates, minimum ESDF clearance $d_{\min}$, and failure mode) stored in the individual's metadata. We extend EoH's operator set $\mathcal{O}$ with three domain-specialized prompt operators:
+\begin{itemize}
+  \item \textbf{\texttt{e3} (Kinematic-Tactical Decoupled Crossover):} Prompts the LLM to extract the geometric smoothness / kinematic feasibility backbone from parent $p_a$ and splice it with the strongest Signed-ESDF barrier or dynamic collision-cone mechanism from parent $p_b$.
+  \item \textbf{\texttt{m4} (Diagnostic Safety-Barrier \& Vortex Mutation):} Injects the parent's \texttt{NavDiagnostic} report directly into the prompt, instructing the LLM to remediate collisions via smooth CBF-like reciprocal/exponential wall repulsion, or remediate deadlocks via orthogonal tangential vortex terms.
+  \item \textbf{\texttt{m5} (Real-Time Vectorization \& C++17 Simplification):} Refactors nested branches and redundant transcendental calls into epsilon-guarded ($\epsilon = 10^{-6}$) closed-form arithmetic compliant with our C++17 transpiler subset.
+\end{itemize}
+Operator selection probabilities are dynamically adapted online via exponential moving average credit assignment (AOS): $w_o^{(k+1)} = 0.8\,w_o^{(k)} + 0.2\,r_o^{(k)}$, rewarding operators that yield new elite improvements ($r_o = 2.5$) over stagnant ($0.25$) or invalid ($0.05$) samples.
+
+\begin{algorithm}[t]
+\caption{Nav-EoH Hierarchical Cooperative Co-Evolution}
+\label{alg:coevo}
+\begin{algorithmic}[1]
+\REQUIRE Arena training split $\mathcal{S}_{\mathrm{train}}$, initial seed codes $(c_1^{(0)}, c_2^{(0)}, c_3^{(0)})$, rounds $R$, stage budget $B$, operator pool $\mathcal{O} = \{\texttt{e1,e2,e3,m1,m2,m4,m5}\}$.
+\ENSURE Co-evolved elite tuple $(H_1^*, H_2^*, H_3^*)$ and C++17 header.
+\STATE $\mathbf{c}^* \leftarrow (c_1^{(0)}, c_2^{(0)}, c_3^{(0)})$
+\FOR{round $r = 1$ \TO $R$}
+  \FOR{layer $l \in \{1\text{ (A*)}, 2\text{ (MINCO)}, 3\text{ (MPC/Vortex)}\}$}
+    \STATE Construct $\mathcal{P}_l \leftarrow \mathrm{BuildNavProblem}(\mathcal{S}_{\mathrm{train}}, \mathbf{c}^*_{-l})$
+    \STATE Initialize population $\mathbb{P}_l$ via \texttt{i1} and seed $\mathbf{c}^*_l$
+    \FOR{sample $b = 1$ \TO $B$ \textbf{asynchronously}}
+      \STATE Sample operator $o \sim \mathrm{AOS}(\mathcal{O})$; select parents from $\mathbb{P}_l$
+      \STATE $(c', \text{thought}') \leftarrow \mathrm{LLMGenerate}(o, \text{parents}, \text{diagnostics})$
+      \IF{$\mathrm{VerifyASTSafety}(c')$}
+        \STATE $(J', \mathcal{D}') \leftarrow \mathrm{SubprocessClosedLoopEval}(\mathcal{P}_l, c')$
+        \STATE Update $\mathbb{P}_l \leftarrow \mathrm{ElitistUniqueTopK}(\mathbb{P}_l \cup \{(c', J', \mathcal{D}')\})$
+        \STATE Update operator reward $w_o$ via AOS credit rule
+      \ENDIF
+    \ENDFOR
+    \IF{$J(\mathbb{P}_l[0]) \le J(\mathbf{c}^*_l)$}
+      \STATE $\mathbf{c}^*_l \leftarrow \mathbb{P}_l[0].\text{code}$
+    \ENDIF
+  \ENDFOR
+\ENDFOR
+\STATE Emit \texttt{evolved\_heuristics.hpp} $\leftarrow \mathrm{TranspileCpp17}(\mathbf{c}^*)$
+\RETURN $\mathbf{c}^*$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Cooperative Co-Evolution \& Vortex Saddle Escape}
+Algorithm~\ref{alg:coevo} details \texttt{CoEvolutionEoH}. Following cooperative co-evolution theory~\cite{potter1994coevolution}, each layer $l \in \{1,2,3\}$ is evolved inside the full closed-loop simulator conditioned on the latest partner elites $\mathbf{c}^*_{-l}$. This resolves cross-layer impedance mismatch: for example, once $H_1^*$ evolves wake-passing trajectories behind moving interceptors, $H_2^*$ adapts segment durations for tighter curvature while $H_3^*$ stiffens lateral tracking $q_{\perp}$ in narrow corridors.
+
+A notable emergent structure discovered in $H_3^*$ through the \texttt{m4} diagnostic operator is \emph{stateful chiral tangential vortex recovery}. In traditional \texttt{navi\_minco\_bit} recovery, the repulsive velocity $\mathbf{v}_{\mathrm{rep}} = \kappa (d_{\mathrm{safe}} - d_{\mathrm{esdf}})\mathbf{g}(\mathbf{p})$ acts purely along the normal ESDF gradient $\mathbf{g}(\mathbf{p})$.
+
+\begin{proposition}[Saddle-Point Deadlock Elimination via Chiral Vortex Hysteresis]
+\label{prop:vortex}
+Consider a robot inside a symmetric U-shaped pocket opening away from the goal direction $\mathbf{u}_{\mathrm{goal}}$, where along the symmetry axis $\mathbf{g}(\mathbf{p})^\top \mathbf{u}_{\mathrm{goal}} = -1$. Any stateless convex combination of goal-seeking MPC velocity $v_g \mathbf{u}_{\mathrm{goal}}$ ($v_g > 0$) and pure normal ESDF repulsion $v_n(d_{\mathrm{esdf}})\mathbf{g}(\mathbf{p})$ admits a stationary equilibrium $\mathbf{v}^c = \mathbf{0}$ whenever $v_g = v_n(d_{\mathrm{esdf}}^*)$. Augmenting $H_3^*$ with stagnation memory $s_k = \beta s_{k-1} + (1-\beta)\mathbb{I}(\|\mathbf{v}_k\|_2 < v_{\mathrm{stall}})$ and hysteresis-locked chiral tangential velocity $\mathbf{v}_{\mathrm{vor}} = \chi_k \mu(s_k)\mathbf{R}_{\pi/2}\mathbf{g}(\mathbf{p})$ with $\chi_k \in \{-1, +1\}$ guarantees $\|\mathbf{v}^c_k\|_2 \ge \mu(s_k) > 0$ orthogonal to $\mathbf{g}(\mathbf{p})$, strictly eliminating the collinear equilibrium and driving the state along the iso-ESDF contour out of the pocket.
+\end{proposition}
+\begin{proof}
+Since $\mathbf{t}(\mathbf{p}) = \mathbf{R}_{\pi/2}\mathbf{g}(\mathbf{p}) = [-g_y, g_x]^\top$ satisfies $\mathbf{t}(\mathbf{p})^\top \mathbf{g}(\mathbf{p}) = 0$ and $\|\mathbf{t}(\mathbf{p})\|_2 = 1$, decomposing $\mathbf{v}^c_k$ onto the orthonormal basis $\{\mathbf{g}, \mathbf{t}\}$ along the symmetry axis ($\mathbf{u}_{\mathrm{goal}} = -\mathbf{g}$) gives $\mathbf{v}^c_k = \big(v_n(d_{\mathrm{esdf}}) - v_g + 0.25\mu(s_k)\big)\mathbf{g} + \chi_k \mu(s_k)\mathbf{t}$. Because the $\mathbf{t}$-component $\chi_k \mu(s_k)$ is nonzero whenever stagnation $s_k > s_{\mathrm{th}}$ or $\mathbf{g}^\top \mathbf{u}_{\mathrm{goal}} < -0.30$, $\|\mathbf{v}^c_k\|_2 \ge |\chi_k \mu(s_k)| = \mu(s_k) > 0$. Locking chirality $\chi_k$ for $K_{\mathrm{lock}} = 35$ control ticks prevents sign chattering across the symmetry line, ensuring monotonic boundary-following escape.
+\end{proof}
+
+\subsection{C++17 Header-Only Transpilation \& BT-Free FSM}
+To deploy evolved Python heuristics into \texttt{navi\_minco\_bit} without Python interpreter overhead or Foreign Function Interface (FFI) serialization, \texttt{PythonToCpp17Transpiler} traverses the Python AST to emit \texttt{inline} \texttt{noexcept} C++17 functions. Crucially, Python variables assigned inside \texttt{if/else} branches possess function-wide scope, whereas C++ declarations inside compound blocks are block-scoped. Our transpiler performs a static AST pre-pass to hoist all local variable declarations (\texttt{double var = 0.0;}) to the function prologue, maps Python math intrinsics to typed \texttt{<cmath>} / \texttt{<algorithm>} equivalents (\texttt{std::max<double>}, \texttt{std::clamp<double>}), and emits zero-heap-allocation structs.
+
+Furthermore, to decouple navigation deployment from unavailable match Behavior Trees, our \texttt{ros2\_navi\_minco\_bit\_adapter} provides \texttt{StandaloneTacticalFsm}, managing match-start gating, multi-waypoint cyclic patrol, low-HP/low-ammo autonomous supply-zone retreat, and seamless runtime handoff via \texttt{/behavior\_tree/target\_pose} once a team's \texttt{BehaviorTree.CPP} node comes online.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig1_evolution_convergence.pdf}
+\caption{Evolutionary progression of \textbf{Nav-EoH} across cooperative generations. (a) Log-scale convergence of total risk-aware fitness $J_{\mathrm{Nav}}$ and worst-quartile $\mathrm{CVaR}_{0.25}$ cost, annotated with the dominant evolutionary operators (\texttt{i1} $\to$ \texttt{e2} $\to$ \texttt{e3} $\to$ \texttt{m4} $\to$ \texttt{m5}). (b) Simultaneous trajectory of closed-loop success rate on the $12$ in-distribution combat scenarios and zero-shot generalization on the $4$ unseen OOD trap/chicane scenarios.}
+\label{fig:convergence}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{Main quantitative comparison across $48$ closed-loop episodes ($16$ scenarios $\times$ $3$ seeds) on \texttt{RM-SentryNavBench}. Best results in \textbf{bold}.}
+\label{tab:main_results}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+\textbf{Method / Navigation Stack} & \textbf{Overall SR} $\uparrow$ & \textbf{Coll.\ Rate} $\downarrow$ & \textbf{Deadlock} $\downarrow$ & \textbf{Mean $T_{\mathrm{nav}}$} $\downarrow$ & \textbf{$T / T_{\mathrm{ref}}$} $\downarrow$ & \textbf{Jerk $E_{\mathrm{jerk}}$} $\downarrow$ & \textbf{Worst $d_{\min}$} $\uparrow$ & \textbf{$\mathrm{CVaR}_{0.25}$} $\downarrow$ & \textbf{ID SR} $\uparrow$ & \textbf{OOD SR} $\uparrow$ \\
+\midrule
+SMBU-Nav2-2D (\texttt{pb2025} style)~\cite{smbu2025pbsentry} & 68.8\% & 31.2\% & 0.0\% & 9.12\,s & 1.917 & 7.620 & 0.224\,m & 508.26 & 58.3\% & \textbf{100.0\%} \\
+BIT-ROG-MINCO-MPC (\texttt{navi\_minco\_bit})~\cite{bit2026naviminco} & 75.0\% & 25.0\% & 0.0\% & 8.59\,s & 1.816 & 10.784 & 0.226\,m & 508.12 & 75.0\% & 75.0\% \\
+ZJU-PredField-MINCO (\texttt{HWSentryNav26} omni)~\cite{zju2026hwsentry} & 93.8\% & 6.2\% & 0.0\% & 7.24\,s & 1.555 & 13.029 & 0.244\,m & 130.20 & 91.7\% & \textbf{100.0\%} \\
+Vanilla-EoH (Single-Obj, No Safety Gate)~\cite{liu2024eoh} & 56.2\% & 43.8\% & 0.0\% & 9.66\,s & 2.135 & \textbf{3.080} & 0.206\,m & 509.52 & 58.3\% & 50.0\% \\
+Nav-EoH-Indep (Gated, No Co-Evolution) & 93.8\% & 6.2\% & 0.0\% & 6.87\,s & 1.478 & 10.202 & 0.226\,m & 130.10 & 91.7\% & \textbf{100.0\%} \\
+\midrule
+\textbf{Nav-EoH-CoEvo (Cooperative 3-Layer, Ours)} & \textbf{100.0\%} & \textbf{0.0\%} & \textbf{0.0\%} & \textbf{6.47\,s} & \textbf{1.389} & 12.167 & \textbf{0.282\,m} & \textbf{4.94} & \textbf{100.0\%} & \textbf{100.0\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\section{Experimental Evaluation}
+\label{sec:experiments}
+
+\subsection{Benchmark Setup: \texttt{RM-SentryNavBench}}
+We evaluate \textbf{Nav-EoH} in a continuous $2.5\mathrm{D}$ physical closed-loop simulator replicating the $20\,\mathrm{Hz}$ planning / $100\,\mathrm{Hz}$-class control architecture of \texttt{navi\_minco\_bit} with chassis radius $r_{\mathrm{robot}} = 0.28\,\mathrm{m}$, maximum speed $v_{\max} = 2.7\,\mathrm{m/s}$, acceleration limit $a_{\max} = 5.2\,\mathrm{m/s^2}$, first-order actuator lag, and stochastic terrain slip on ramps. The benchmark comprises $16$ adversarial scenarios divided into four families ($3$ random seeds per scenario, $48$ episodes per method):
+\begin{itemize}
+  \item \textbf{RMUL 3v3 Compact Combat ($4$ scenarios, $12\times 8\,\mathrm{m}$):} Diagonal rushes, $0.91\,\mathrm{m}$ narrow flank corridors, central buff-island raids, and crossfire weaves.
+  \item \textbf{RMUC 7v7 Highland \& Bridge ($4$ scenarios, $18\times 11\,\mathrm{m}$):} $0.95\,\mathrm{m}$ bridge tunnels, twin highland cliffs, steep slippery ramps ($\sigma \in [0.55, 0.85]$), and base-defense sprints.
+  \item \textbf{Dynamic Interception Gauntlet ($4$ scenarios, $14\times 8\,\mathrm{m}$):} Triple lateral interceptors ($2.1\text{--}2.3\,\mathrm{m/s}$), head-on corridor jousts, crossing swarms, and dual-robot portal ambushes.
+  \item \textbf{Zero-Shot OOD Stress \& Trap Suite ($4$ unseen scenarios):} Held out entirely during evolution to test out-of-distribution generalization: (i) deep symmetric U-pocket cul-de-sac, (ii) $0.93\,\mathrm{m}$-wide triple S-bend chicane, (iii) wall-compressed multi-robot pinch escape, and (iv) dense pillar forest under crossfire.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig2_arena_trajectories.pdf}
+\caption{Closed-loop trajectories overlaid on $2.5\mathrm{D}$ Signed ESDF fields (blue-green contours), sloped terrain patches (dashed orange), static walls (dark slate), and dynamic opponent robots (purple circles with velocity vectors). Crosses ($\times$) denote collision termination. Across all four scenarios---including the portal ambush (b) where all manual baselines collide and the unseen OOD U-pocket (c) and dense pillar forest (d)---\textbf{Nav-EoH Co-Evo} executes smooth, collision-free trajectories.}
+\label{fig:trajectories}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{figures/fig3_family_and_ood_breakdown.pdf}
+\caption{Per-family performance breakdown across all four scenario categories: (a) closed-loop navigation success rate and (b) normalized traversal time ratio $T / T_{\mathrm{ref}}$. \textbf{Nav-EoH-CoEvo} is the only method achieving $100\%$ success across every family while delivering the fastest traversal ($1.28\times T_{\mathrm{ref}}$) in high-speed dynamic gauntlets.}
+\label{fig:family_breakdown}
+\end{figure*}
+
+\subsection{Main Comparison Against Open-Source Baselines}
+Table~\ref{tab:main_results} and Figures~\ref{fig:trajectories}--\ref{fig:family_breakdown} compare \textbf{Nav-EoH-CoEvo} against four baselines and an ablated independent-evolution variant:
+\begin{enumerate}
+  \item \textbf{2D Costmap Limitations (\texttt{SMBU-Nav2-2D}):} Ignoring $2.5\mathrm{D}$ slope slip and dynamic closing velocity yields only $68.8\%$ overall success ($50.0\%$ on RMUC highlands and Dynamic Gauntlets), colliding whenever slope drift pushes the chassis into bridge portals.
+  \item \textbf{Manual BIT Stack (\texttt{BIT-ROG-MINCO-MPC}):} Signed ESDF and MINCO smoothing raise RMUL success to $100.0\%$ ($T/T_{\mathrm{ref}} = 1.37$), but memoryless normal recovery and static time allocation fail under dynamic portal ambushes ($50.0\%$ on Dynamic Gauntlet) and dense OOD pillar crossfire ($75.0\%$ overall SR, $T_{\mathrm{nav}} = 8.59\,\mathrm{s}$).
+  \item \textbf{Omni-Adapted ZJU Stack (\texttt{ZJU-PredField-MINCO}):} Incorporating decaying-velocity dynamic obstacle fields boosts overall success to $93.8\%$ ($7.24\,\mathrm{s}$), validating our architectural decision to fuse ZJU's predictive dynamic risk features into BIT's ROG-Map representation. Nevertheless, it still collides in the extreme \texttt{dyn\_s4\_portal\_ambush} pinch ($75.0\%$ on Dynamic Gauntlet, worst $d_{\min} = 0.244\,\mathrm{m} < r_{\mathrm{robot}}$).
+  \item \textbf{Failure of Ungated Single-Objective Evolution (\texttt{Vanilla-EoH}):} Optimizing mean travel time without \texttt{BaseNavProblem}'s safety gate or $\mathrm{CVaR}_{0.25}$ penalty induces severe reward hacking: while surviving open dynamic sprints at $1.02\times T_{\mathrm{ref}}$, it aggressively cuts inner corners across narrow portals and U-traps, suffering a \textbf{43.8\% collision rate} ($50.0\%$ OOD SR).
+  \item \textbf{Superiority of \texttt{Nav-EoH-CoEvo}:} Cooperative co-evolution achieves \textbf{100.0\% success} ($48/48$ episodes) with \textbf{0.0\% collisions} and \textbf{0.0\% deadlocks}, maintaining a worst-case center-to-obstacle clearance of $d_{\min} = 0.282\,\mathrm{m} > r_{\mathrm{robot}} = 0.280\,\mathrm{m}$ across every timestep of all $48$ runs. Simultaneously, it reduces mean travel time to \textbf{6.47\,s}---\textbf{24.7\% faster} than manual \texttt{BIT-ROG-MINCO-MPC} and \textbf{10.6\% faster} than \texttt{ZJU-PredField-MINCO}---and collapses $\mathrm{CVaR}_{0.25}$ tail risk by two orders of magnitude ($508.12 \to \mathbf{4.94}$).
+\end{enumerate}
+
+\subsection{Evolutionary Dynamics \& Milestone Analysis}
+Figure~\ref{fig:convergence} and Table~\ref{tab:lineage} trace how \textbf{Nav-EoH} progressively discovers physical navigation principles:
+\begin{itemize}
+  \item \textbf{Gen 0 (\texttt{i1}):} Starts near manual inverse-ESDF scoring ($J_{\mathrm{Nav}} = 261.91$, SR $= 75.0\%$).
+  \item \textbf{Gen 4 (\texttt{e2}) \& Gen 8 (\texttt{e3}):} Backbone crossover synthesizes TTC wake-passing collision cones ($H_1^*$) with centripetal MINCO corner time dilation ($H_2^*$), elevating overall SR to $93.8\%$ and zero-shot OOD SR from $75.0\%$ to $100.0\%$. However, without coordinated MPC evasive modulation, one dynamic portal ambush scenario still scrapes an interceptor ($J_{\mathrm{Nav}} = 68.06$).
+  \item \textbf{Gen 12 (\texttt{m4}) \& Gen 16 (\texttt{m5}):} Guided by the \texttt{NavDiagnostic} collision telemetry, operator \texttt{m4} injects anisotropic lateral stiffening, dynamic lateral-evasive impulses, and hysteresis-locked chiral vortex escape into $H_3^*$, driving collisions to $0.0\%$ ($J_{\mathrm{Nav}} = 4.08$, followed by \texttt{m5} C++17 branch-safe simplification and corridor safety-margin co-alignment at $J_{\mathrm{Nav}} = 4.18$ with worst-case clearance $d_{\min} = 0.282\,\mathrm{m} > r_{\mathrm{robot}}$).
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Evolutionary lineage milestones across cooperative generations.}
+\label{tab:lineage}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+\textbf{Gen} & \textbf{Op} & \textbf{Fitness $J_{\mathrm{Nav}}$} $\downarrow$ & \textbf{$\mathrm{CVaR}_{0.25}$} $\downarrow$ & \textbf{Overall SR} $\uparrow$ & \textbf{Mean $T_{\mathrm{nav}}$} $\downarrow$ \\
+\midrule
+0  & \texttt{i1} & 261.91 & 507.35 & 75.0\%  & 8.58\,s \\
+4  & \texttt{e2} & 68.06  & 129.72 & 93.8\%  & 6.74\,s \\
+8  & \texttt{e3} & 67.82  & 129.47 & 93.8\%  & 6.98\,s \\
+12 & \texttt{m4} & \textbf{4.08}   & \textbf{4.55}   & \textbf{100.0\%} & \textbf{6.16\,s} \\
+16 & \texttt{m5} & 4.18 & 4.94 & \textbf{100.0\%} & 6.47\,s \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig4_ablation_pareto.pdf}
+\caption{(a) Safety vs.\ agility Pareto frontier across all evaluated paradigms, demonstrating that \textbf{Nav-EoH-CoEvo} uniquely attains $100\%$ safety at minimum traversal time ($6.47\,\mathrm{s}$). (b) Component and operator ablation study quantifying the individual contributions of $H_1^*$, $H_2^*$, $H_3^*$, the \texttt{m4} diagnostic barrier mutation, and the $\mathrm{CVaR}$ safety gate.}
+\label{fig:ablation}
+\end{figure*}
+
+\subsection{Ablation Study}
+Table~\ref{tab:ablation} and Figure~\ref{fig:ablation} isolate each architectural contribution:
+\begin{itemize}
+  \item \textbf{Individual Evolved Modules:} Grafting only $H_1^*$ (tactical $A^*$), only $H_2^*$ (centripetal MINCO), or only $H_3^*$ (vortex MPC) onto \texttt{BIT\_Base} improves success rate from $75.0\%$ to $93.8\%$, $93.8\%$, and $87.5\%$, respectively, while reducing travel time by $1.18\text{--}1.71\,\mathrm{s}$. Notably, $H_2^*$ alone reduces control jerk energy by $21.6\%$ ($10.78 \to 8.45$) by preventing quintic spline oscillation at sharp corners.
+  \item \textbf{Necessity of Cooperative Co-Evolution:} Evolving modules independently without alternating partner updates (\texttt{Nav-EoH-Indep}, Table~\ref{tab:main_results}) plateaus at $93.8\%$ SR ($J_{\mathrm{Nav}} = 68.27$) due to planning-control impedance mismatch under dual-robot portal ambushes. Full co-evolution resolves this conflict ($100.0\%$ SR, $J_{\mathrm{Nav}} = 4.18$).
+  \item \textbf{Effect of \texttt{m4} Diagnostic Operator \& Safety Gate:} Removing \texttt{m4} leaves residual dynamic pinch collisions ($93.8\%$ SR, $\mathrm{CVaR}_{0.25} = 130.04$), whereas removing the safety gate and $\mathrm{CVaR}_{0.25}$ collapses SR to $56.2\%$.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Ablation study of evolved layers and Nav-EoH mechanisms.}
+\label{tab:ablation}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Ablation Variant} & \textbf{SR} $\uparrow$ & \textbf{Coll.} $\downarrow$ & \textbf{$T_{\mathrm{nav}}$} $\downarrow$ & \textbf{$\mathrm{CVaR}_{0.25}$} $\downarrow$ & \textbf{$J_{\mathrm{Nav}}$} $\downarrow$ \\
+\midrule
+BIT Base (Manual All) & 75.0\% & 25.0\% & 8.59\,s & 508.12 & 262.27 \\
+BIT + Evolved $H_1^*$ Only & 93.8\% & 6.2\% & 7.06\,s & 130.35 & 68.68 \\
+BIT + Evolved $H_2^*$ Only & 93.8\% & 6.2\% & 6.88\,s & 130.05 & 68.12 \\
+BIT + Evolved $H_3^*$ Only & 87.5\% & 12.5\% & 7.41\,s & 257.17 & 133.83 \\
+Nav-EoH w/o \texttt{m4} Diagnostic Op & 93.8\% & 6.2\% & 6.90\,s & 130.04 & 68.14 \\
+Nav-EoH w/o Safety Gate \& CVaR & 56.2\% & 43.8\% & 9.66\,s & 509.52 & 323.86 \\
+\midrule
+\textbf{Full Nav-EoH Co-Evo (Ours)} & \textbf{100.0\%} & \textbf{0.0\%} & \textbf{6.47\,s} & \textbf{4.94} & \textbf{4.18} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Real-Time Onboard Latency Benchmark}
+To verify deployability inside \texttt{navi\_minco\_bit}'s real-time ROS~2 threads, we benchmark $400{,}000$ invocations of the Python prototypes against our transpiled C++17 header (\texttt{clang++ -std=c++17 -O3}). As shown in Table~\ref{tab:latency} and Figure~\ref{fig:latency}, C++17 transpilation achieves \textbf{38.8$\times$--52.6$\times$ speedups}, executing in \textbf{4.17--7.48 nanoseconds} per call. Even $2{,}000$ $A^*$ node expansions require only $8.3\,\mu\mathrm{s}$ total, and the $100\,\mathrm{Hz}$ MPC step consumes $<0.0001\%$ of a $10\,\mathrm{ms}$ control period.
+
+\begin{table}[t]
+\centering
+\caption{Per-call execution latency: Python 3 vs.\ transpiled C++17 (\texttt{-O3}).}
+\label{tab:latency}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Evolved Heuristic Module} & \textbf{Python 3 ($\mu\mathrm{s}$)} & \textbf{ROS 2 C++17 ($\mathrm{ns}$)} & \textbf{Speedup} \\
+\midrule
+$H_1^*$ Tactical $A^*$ Scorer (Level-2) & $0.219\,\mu\mathrm{s}$ & \textbf{4.17\,ns} & \textbf{52.6$\times$} \\
+$H_2^*$ Quintic MINCO Allocator (Level-1) & $0.319\,\mu\mathrm{s}$ & \textbf{7.13\,ns} & \textbf{44.7$\times$} \\
+$H_3^*$ $\mathrm{SE}(2)$ MPC \& Vortex (Level-3) & $0.290\,\mu\mathrm{s}$ & \textbf{7.48\,ns} & \textbf{38.8$\times$} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\columnwidth]{figures/fig5_realtime_latency.pdf}
+\caption{Log-scale per-call execution latency comparing interpreted Python heuristics against transpiled C++17 header-only code.}
+\label{fig:latency}
+\end{figure}
+
+\section{Conclusion \& Deployment Roadmap}
+\label{sec:conclusion}
+
+We presented \textbf{Nav-EoH}, extending Evolution of Heuristics from offline combinatorial optimization to safety-critical, real-time autonomous navigation for RoboMaster sentry robots. By uniting BIT's modular \texttt{ROG-Map} + \texttt{MINCO} + $\mathrm{SE}(2)$ \texttt{MPC} architecture with ZJU's predictive dynamic obstacle representation, enforcing AST and $\mathrm{CVaR}_{0.25}$ safety gates, and co-evolving across search, trajectory, and stateful vortex control layers, \textbf{Nav-EoH} eliminates collisions and symmetric deadlocks while accelerating arena traversal by $24.7\%$. Our zero-allocation C++17 transpiler and standalone tactical FSM enable immediate bringup on ROS~2 Humble hardware before team-specific Behavior Trees are finalized. Future work will extend \textbf{Nav-EoH} to hardware-in-the-loop wheel-slip adaptation and multi-robot cooperative flanking tactics.
+
+\appendix
+\section{Appendix: Transpiled C++17 Heuristic Excerpt}
+\label{app:code}
+Listing~\ref{lst:cpp} presents an excerpt of the deployed C++17 header \texttt{evolved\_heuristics.hpp} showing the stateful chiral vortex escape and anisotropic $\mathrm{SE}(2)$ MPC modulation in $H_3^*$.
+
+\begin{lstlisting}[language=C++,style=cppstyle,caption={Stateful $\mathrm{SE}(2)$ MPC modulator and chiral tangential vortex escape ($H_3^*$).},label={lst:cpp}]
+const double net_clear = std::max<double>(0.01, esdf_dist - 0.28);
+stagnationEma_ = 0.90 * stagnationEma_ + (speed_norm < 0.42 ? 0.10 : 0.0);
+const double tightness = std::exp(-5.0 * net_clear);
+const double q_lat = 5.6 + 6.8 * tightness + 1.5 * std::min<double>(1.0, std::abs(pos_err_lat) / 0.25);
+const double q_lon = 5.2 * (1.0 - 0.28 * tightness);
+const double r_damp = 0.19 + 0.32 * terrain_slope + 0.16 * tightness;
+
+// Chiral tangential vortex escape breaking symmetric ESDF saddle points
+const double grad_dot_goal = esdf_gx * goal_ux + esdf_gy * goal_uy;
+if ((stagnationEma_ > 0.32 && esdf_dist < 0.85) || (grad_dot_goal < -0.30 && esdf_dist < 0.52)) {
+  const double tx = -esdf_gy, ty = esdf_gx;
+  if (chiralityLockedSteps_ <= 0) {
+    chirality_ = ((tx * goal_ux + ty * goal_uy) >= -0.02) ? 1.0 : -1.0;
+    chiralityLockedSteps_ = 35;
+  } else { --chiralityLockedSteps_; }
+  const double v_mag = std::min<double>(1.65, 0.75 + 1.15 * stagnationEma_);
+  rec_vx += v_mag * (chirality_ * tx + 0.25 * esdf_gx);
+  rec_vy += v_mag * (chirality_ * ty + 0.25 * esdf_gy);
+}
+\end{lstlisting}
+
+\small
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,172 @@
+\begin{thebibliography}{22}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[{SMBU PolarBear Robotics Team}(2025)]{smbu2025pbsentry}
+{SMBU PolarBear Robotics Team}.
+\newblock {pb2025\_sentry\_nav}: Simulation-to-real {ROS 2} {Navigation2}
+  framework for {RoboMaster} sentry robots.
+\newblock
+  \url{https://github.com/SMBU-PolarBear-Robotics-Team/pb2025_sentry_nav},
+  2025.
+
+\bibitem[{ZJU Hello World Team (Zhejiang University)}(2026)]{zju2026hwsentry}
+{ZJU Hello World Team (Zhejiang University)}.
+\newblock {HWSentryNav26}: Wheel-legged sentry autonomous navigation with
+  {GLIM} factor-graph odometry, {MINCO}, and {LPV-FDDP} {MPC}.
+\newblock \url{https://github.com/Polyacetone/HWSentryNav26}, 2026.
+\newblock RoboMaster 2026 Open-Source Technical Release.
+
+\bibitem[{BIT Dream Team (Beijing Institute of
+  Technology)}(2026)]{bit2026naviminco}
+{BIT Dream Team (Beijing Institute of Technology)}.
+\newblock {navi\_minco\_bit}: {ROS 2} autonomous navigation stack with
+  {ROG-Map}, {MINCO}, and {SE(2)} {MPC} for {RoboMaster} sentry robots.
+\newblock \url{https://github.com/Walker152/navi_minco_bit}, 2026.
+\newblock RoboMaster 2026 Open-Source Technical Release.
+
+\bibitem[Koide et~al.(2024)Koide, Yokozuka, Oishi, and Banno]{koide2024glim}
+Kenji Koide, Masashi Yokozuka, Shuji Oishi, and Atsuhiko Banno.
+\newblock {GLIM}: {3D} range-inertial localization and mapping with
+  {GPU}-accelerated scan matching factors.
+\newblock \emph{Robotics and Autonomous Systems}, 179:\penalty0 104750, 2024.
+
+\bibitem[He et~al.(2023)He, Xu, Chen, Kong, Yuan, and Zhang]{he2023pointlio}
+Dongjiao He, Wei Xu, Neng Chen, Fanze Kong, Chongjian Yuan, and Fu~Zhang.
+\newblock Point-inertial odometry via state estimation with high-frequency
+  point-by-point update.
+\newblock \emph{Advanced Intelligent Systems}, 5\penalty0 (7):\penalty0
+  2200459, 2023.
+
+\bibitem[Ren et~al.(2024)Ren, Cai, Zhu, Liang, and Zhang]{ren2024rogmap}
+Yunfan Ren, Yixi Cai, Fangcheng Zhu, Siqi Liang, and Fu~Zhang.
+\newblock {ROG-Map}: An efficient robocentric occupancy grid map for
+  large-scene and high-resolution {LiDAR}-based motion planning.
+\newblock In \emph{IEEE/RSJ International Conference on Intelligent Robots and
+  Systems (IROS)}, pages 9872--9879. IEEE, 2024.
+
+\bibitem[Wang et~al.(2022)Wang, Zhou, Xu, and Gao]{wang2022minco}
+Zhepei Wang, Xin Zhou, Chao Xu, and Fei Gao.
+\newblock Geometrically constrained trajectory optimization for multicopters.
+\newblock \emph{IEEE Transactions on Robotics}, 38\penalty0 (5):\penalty0
+  3259--3278, 2022.
+
+\bibitem[Mastalli et~al.(2020)Mastalli, Budhiraja, Merkt, Saurel, Hammoud,
+  Naveau, Carpentier, Righetti, Vijayakumar, and
+  Mansard]{mastalli2020crocoddyl}
+Carlos Mastalli, Rohan Budhiraja, Wolfgang Merkt, Guilhem Saurel, Bilal
+  Hammoud, Maximilien Naveau, Justin Carpentier, Ludovic Righetti, Sethu
+  Vijayakumar, and Nicolas Mansard.
+\newblock {Crocoddyl}: An efficient and versatile framework for multi-contact
+  optimal control.
+\newblock In \emph{IEEE International Conference on Robotics and Automation
+  (ICRA)}, pages 2536--2542. IEEE, 2020.
+
+\bibitem[Ferreau et~al.(2014)Ferreau, Kirches, Potschka, Bock, and
+  Diehl]{ferreau2014qpoases}
+Hans~Joachim Ferreau, Christian Kirches, Andreas Potschka, Hans~Georg Bock, and
+  Moritz Diehl.
+\newblock {qpOASES}: A parametric active-set algorithm for quadratic
+  programming.
+\newblock \emph{Mathematical Programming Computation}, 6\penalty0 (4):\penalty0
+  327--363, 2014.
+
+\bibitem[Macenski et~al.(2020)Macenski, Mart{\'\i}n, White, and
+  Clavero]{macenski2020marathon2}
+Steven Macenski, Francisco Mart{\'\i}n, Ruffin White, and Jonatan~Gin{\'e}s
+  Clavero.
+\newblock The marathon 2: A navigation system.
+\newblock In \emph{IEEE/RSJ International Conference on Intelligent Robots and
+  Systems (IROS)}, pages 2718--2725. IEEE, 2020.
+
+\bibitem[Romera-Paredes et~al.(2024)Romera-Paredes, Barekatain, Novikov, Balog,
+  Kumar, Dupont, Ruiz, Ellenberg, Wang, Fawzi, Kohli, and
+  Fawzi]{romera2024funsearch}
+Bernardino Romera-Paredes, Mohammadamin Barekatain, Alexander Novikov, Matej
+  Balog, M~Pawan Kumar, Emilien Dupont, Francisco J~R Ruiz, Jordan~S Ellenberg,
+  Pengming Wang, Omar Fawzi, Pushmeet Kohli, and Alhussein Fawzi.
+\newblock Mathematical discoveries from program search with large language
+  models.
+\newblock \emph{Nature}, 625\penalty0 (7995):\penalty0 468--475, 2024.
+
+\bibitem[Liu et~al.(2024)Liu, Tong, Yuan, Lin, Luo, Wang, Lu, and
+  Zhang]{liu2024eoh}
+Fei Liu, Xialiang Tong, Mingxuan Yuan, Xi~Lin, Fu~Luo, Zhenkun Wang, Zhichao
+  Lu, and Qingfu Zhang.
+\newblock Evolution of heuristics: Towards efficient automatic algorithm design
+  using large language model.
+\newblock In \emph{Proceedings of the 41st International Conference on Machine
+  Learning (ICML)}, pages 32201--32223. PMLR, 2024.
+
+\bibitem[Liu et~al.(2026)Liu, Yao, Guo, Yang, Lin, Tong, Yuan, Lu, Wang, and
+  Zhang]{liu2026survey}
+Fei Liu, Yiming Yao, Ping Guo, Zhiyuan Yang, Xi~Lin, Xialiang Tong, Mingxuan
+  Yuan, Zhichao Lu, Zhenkun Wang, and Qingfu Zhang.
+\newblock A systematic survey on large language models for algorithm design.
+\newblock \emph{ACM Computing Surveys}, 2026.
+
+\bibitem[Rockafellar and Uryasev(2000)]{rockafellar2000cvar}
+R~Tyrrell Rockafellar and Stanislav Uryasev.
+\newblock Optimization of conditional value-at-risk.
+\newblock \emph{Journal of Risk}, 2:\penalty0 21--42, 2000.
+
+\bibitem[Ye et~al.(2024)Ye, Wang, Cao, Berto, Hua, Kim, Park, and
+  Song]{ye2024reevo}
+Haoran Ye, Jiarui Wang, Zhiguang Cao, Federico Berto, Chuanbo Hua, Haeyeon Kim,
+  Jinkyoo Park, and Guojie Song.
+\newblock {ReEvo}: Large language models as hyper-heuristics with reflective
+  evolution.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, 2024.
+
+\bibitem[Ma et~al.(2024)Ma, Liang, Wang, Huang, Bastani, Jayaraman, Zhu, Fan,
+  and Anandkumar]{ma2024eureka}
+Yecheng~Jason Ma, William Liang, Guanzhi Wang, De-An Huang, Osbert Bastani,
+  Dinesh Jayaraman, Yuke Zhu, Linxi Fan, and Anima Anandkumar.
+\newblock {Eureka}: Human-level reward design via coding large language models.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2024.
+
+\bibitem[Xu et~al.(2022)Xu, Cai, He, Lin, and Zhang]{xu2022fastlio2}
+Wei Xu, Yixi Cai, Dongjiao He, Jiarong Lin, and Fu~Zhang.
+\newblock {FAST-LIO2}: Fast direct {LiDAR}-inertial odometry.
+\newblock \emph{IEEE Transactions on Robotics}, 38\penalty0 (4):\penalty0
+  2053--2073, 2022.
+
+\bibitem[Zhou et~al.(2019)Zhou, Gao, Wang, Liu, and Shen]{zhou2019fastplanner}
+Boyu Zhou, Fei Gao, Luqi Wang, Chuhao Liu, and Shaojie Shen.
+\newblock Robust and efficient quadrotor trajectory generation for fast
+  autonomous flight.
+\newblock \emph{IEEE Robotics and Automation Letters}, 4\penalty0 (4):\penalty0
+  3529--3536, 2019.
+
+\bibitem[Fiorini and Shiller(1998)]{fiorini1998velocityobstacles}
+Paolo Fiorini and Zvi Shiller.
+\newblock Motion planning in dynamic environments using velocity obstacles.
+\newblock \emph{The International Journal of Robotics Research}, 17\penalty0
+  (7):\penalty0 760--772, 1998.
+
+\bibitem[Khatib(1986)]{khatib1986apf}
+Oussama Khatib.
+\newblock Real-time obstacle avoidance for manipulators and mobile robots.
+\newblock \emph{The International Journal of Robotics Research}, 5\penalty0
+  (1):\penalty0 90--98, 1986.
+
+\bibitem[Ames et~al.(2019)Ames, Coogan, Egerstedt, Notomista, Sreenath, and
+  Tabuada]{ames2019cbf}
+Aaron~D Ames, Samuel Coogan, Magnus Egerstedt, Gennaro Notomista, Koushil
+  Sreenath, and Paulo Tabuada.
+\newblock Control barrier functions: Theory and applications.
+\newblock In \emph{18th European Control Conference (ECC)}, pages 3420--3431.
+  IEEE, 2019.
+
+\bibitem[Potter and De~Jong(1994)]{potter1994coevolution}
+Mitchell~A Potter and Kenneth~A De~Jong.
+\newblock A cooperative coevolutionary approach to function optimization.
+\newblock In \emph{International Conference on Parallel Problem Solving from
+  Nature (PPSN)}, pages 249--257. Springer, 1994.
+
+\end{thebibliography}
